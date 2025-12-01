@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Three.js 手势交互粒子系统 (极细粒子版)</title>
+    <title>Three.js 手势交互粒子系统 (增强版)</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #000; font-family: sans-serif; }
         canvas { display: block; }
@@ -68,44 +68,44 @@
     <script>
         // ================= 配置与状态 =================
         const config = {
-            model: 'heart',     // 默认模型
-            color: '#ff0055',   // 默认颜色
-            particleCount: 20000, // 为了在小粒子下效果更好，稍微增加了粒子数量
-            baseSize: 0.01,     // 【修改点】固定为最小尺寸
-            sensitivity: 2.0    // 手势敏感度
+            model: 'galaxy',    
+            color: '#ff0055',   
+            particleCount: 20000,
+            baseSize: 0.01,
+            sensitivity: 2.0    
         };
 
         let scene, camera, renderer, particles;
         let targetScale = 1.0;  
         let currentScale = 1.0; 
+        
+        // --- 新增状态变量 ---
+        let targetPositionX = undefined; 
+        let prevHandSpread = 0;          
+        let gestureRotationSpeed = 0;    
 
-        // ================= 1. Three.js 基础场景 =================
+        // ================= 1. Three.js 基础场景 (略) =================
         function initThree() {
             scene = new THREE.Scene();
             scene.fog = new THREE.FogExp2(0x000000, 0.02);
-
             camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
             camera.position.z = 5;
-
             renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
             renderer.setSize(window.innerWidth, window.innerHeight);
             renderer.setPixelRatio(window.devicePixelRatio);
             document.body.appendChild(renderer.domElement);
-
             window.addEventListener('resize', () => {
                 camera.aspect = window.innerWidth / window.innerHeight;
                 camera.updateProjectionMatrix();
                 renderer.setSize(window.innerWidth, window.innerHeight);
             });
-
             createParticles(config.model);
             animate();
         }
 
-        // ================= 2. 粒子系统核心逻辑 =================
+        // ================= 2. 粒子系统核心逻辑 (略) =================
         function createParticles(shapeType) {
             if (particles) scene.remove(particles);
-
             const geometry = new THREE.BufferGeometry();
             const positions = [];
             const count = config.particleCount;
@@ -172,7 +172,7 @@
 
             const material = new THREE.PointsMaterial({
                 color: config.color,
-                size: config.baseSize, // 使用固定的最小尺寸
+                size: config.baseSize,
                 transparent: true,
                 opacity: 0.8,
                 blending: THREE.AdditiveBlending,
@@ -183,28 +183,23 @@
             scene.add(particles);
         }
 
-        // ================= 3. UI 界面 (dat.GUI) =================
+        // ================= 3. UI 界面 (dat.GUI) (略) =================
         function initGUI() {
             const gui = new dat.GUI();
             const folder = gui.addFolder('粒子控制面板');
             
-            // 模型选择
             folder.add(config, 'model', {
+                '🌌 银河': 'galaxy',
                 '❤️ 爱心': 'heart',
                 '🪐 土星': 'saturn',
                 '🌍 球体': 'sphere',
-                '🌌 银河': 'galaxy',
                 '🧘 莲花(佛像Proxy)': 'buddha_proxy'
             }).name('选择模型').onChange(createParticles);
 
-            // 颜色选择
             folder.addColor(config, 'color').name('粒子颜色').onChange(val => {
                 if(particles) particles.material.color.set(val);
             });
 
-            // 【修改点】移除了粒子大小的滑动条
-
-            // 全屏
             const controls = {
                 fullscreen: () => {
                     if (!document.fullscreenElement) document.documentElement.requestFullscreen();
@@ -216,7 +211,7 @@
             folder.open();
         }
 
-        // ================= 4. MediaPipe 手势识别 =================
+        // ================= 4. MediaPipe 手势识别 (核心修改) =================
         function onResults(results) {
             document.getElementById('loader').style.opacity = 0;
             setTimeout(() => document.getElementById('loader').style.display = 'none', 500);
@@ -225,9 +220,12 @@
                 const landmarks = results.multiHandLandmarks;
                 
                 if (landmarks.length === 2) {
-                    const hand1 = landmarks[0][0]; 
-                    const hand2 = landmarks[1][0]; 
+                    // --- 双手模式：缩放 + 方向控制 ---
                     
+                    const hand1 = landmarks[0][0]; // 手腕
+                    const hand2 = landmarks[1][0]; // 手腕
+                    
+                    // 1. 计算缩放/扩散距离
                     const dist = Math.sqrt(
                         Math.pow(hand1.x - hand2.x, 2) + 
                         Math.pow(hand1.y - hand2.y, 2)
@@ -236,10 +234,40 @@
                     let mapScale = (dist - 0.2) * 5.0; 
                     if (mapScale < 0.5) mapScale = 0.5;
                     if (mapScale > 4.0) mapScale = 4.0;
-                    
                     targetScale = mapScale * config.sensitivity;
+
+                    // 2. 【新增】根据张合方向控制旋转速度
+                    const spreadChange = dist - prevHandSpread;
+                    const rotationThreshold = 0.01; // 旋转敏感度阈值
+                    
+                    if (Math.abs(spreadChange) > rotationThreshold) {
+                        if (spreadChange > 0) {
+                            // 张开 -> 顺时针旋转
+                            gestureRotationSpeed = 0.04; 
+                        } else {
+                            // 闭合 -> 逆时针旋转
+                            gestureRotationSpeed = -0.04; 
+                        }
+                    } else {
+                        // 稳定时，手势旋转速度归零
+                        gestureRotationSpeed = 0;
+                    }
+                    
+                    prevHandSpread = dist; // 更新上一帧距离
+                    
+                    // 双手模式下，关闭X轴跟随
+                    targetPositionX = undefined; 
+
                 } 
                 else if (landmarks.length === 1) {
+                    // --- 单手模式：缩放 + X轴跟随 ---
+                    
+                    // 1. 【新增】X轴跟随变动
+                    const wristX = landmarks[0][0].x; // Normalized X (0 to 1)
+                    // Map X (0 to 1) to Three.js world X (-3 to +3)
+                    targetPositionX = (wristX - 0.5) * 6; 
+                    
+                    // 2. 捏合缩放控制 (保持不变)
                     const thumb = landmarks[0][4];
                     const index = landmarks[0][8];
                     const dist = Math.sqrt(
@@ -247,28 +275,30 @@
                         Math.pow(thumb.y - index.y, 2)
                     );
                     targetScale = 0.5 + dist * 5.0; 
+
+                    // 单手模式下，关闭手势旋转
+                    gestureRotationSpeed = 0;
                 }
             } else {
+                // 没有手势时，恢复默认
                 targetScale = 1.0;
+                gestureRotationSpeed = 0;
+                targetPositionX = undefined;
             }
         }
 
         function initHandTracking() {
             const videoElement = document.getElementById('input-video');
-            
             const hands = new Hands({locateFile: (file) => {
                 return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
             }});
-            
             hands.setOptions({
                 maxNumHands: 2,
                 modelComplexity: 1,
                 minDetectionConfidence: 0.5,
                 minTrackingConfidence: 0.5
             });
-            
             hands.onResults(onResults);
-
             const cameraUtils = new Camera(videoElement, {
                 onFrame: async () => {
                     await hands.send({image: videoElement});
@@ -276,21 +306,34 @@
                 width: 320,
                 height: 240
             });
-            
             cameraUtils.start().catch(err => {
                 console.error("摄像头启动失败:", err);
                 alert("无法启动摄像头，请检查权限。");
             });
         }
 
-        // ================= 5. 动画循环 =================
+        // ================= 5. 动画循环 (核心修改) =================
         function animate() {
             requestAnimationFrame(animate);
 
             if (particles) {
-                particles.rotation.y += 0.002;
+                // 1. 默认旋转 (微慢速旋转，增强环境感)
+                particles.rotation.y += 0.0005;
+                
+                // 2. 响应手势缩放 (平滑插值)
                 currentScale += (targetScale - currentScale) * 0.1;
                 particles.scale.set(currentScale, currentScale, currentScale);
+                
+                // 3. 【新增】单手跟随变动 (平滑插值)
+                if (targetPositionX !== undefined) {
+                     particles.position.x += (targetPositionX - particles.position.x) * 0.15; // 0.15是平滑速度
+                } else {
+                    // 当手势消失或切换到双手时，粒子模型缓慢回到中心
+                    particles.position.x += (0 - particles.position.x) * 0.05; 
+                }
+
+                // 4. 【新增】双手方向变动
+                particles.rotation.y += gestureRotationSpeed;
             }
 
             renderer.render(scene, camera);
